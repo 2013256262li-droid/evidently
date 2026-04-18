@@ -2,6 +2,7 @@ import dataclasses
 import json
 import pathlib
 import typing
+from collections import Counter
 from datetime import datetime
 from itertools import chain
 from typing import Callable
@@ -813,6 +814,185 @@ class Snapshot:
         * `name`: Name to assign to the snapshot
         """
         self._name = name
+
+    def test_summary(self) -> Dict[str, typing.Any]:
+        """Get a summary of all test results in the snapshot.
+
+        Returns a dictionary containing:
+        - `total`: Total number of tests
+        - `passed`: Number of passed tests
+        - `failed`: Number of failed tests
+        - `warning`: Number of warning tests
+        - `error`: Number of error tests
+        - `skipped`: Number of skipped tests
+        - `by_status`: Dictionary mapping each TestStatus to count
+        - `failed_tests`: List of failed test results with details
+        - `warning_tests`: List of warning test results with details
+        - `error_tests`: List of error test results with details
+        - `all_passed`: True if all tests passed (SUCCESS or WARNING status)
+
+        Returns:
+        * Dictionary with test summary statistics and details
+        """
+        tests = self.tests_results
+        total = len(tests)
+
+        status_counter = Counter(tr.status for tr in tests)
+
+        passed = status_counter.get(TestStatus.SUCCESS, 0)
+        failed = status_counter.get(TestStatus.FAIL, 0)
+        warning = status_counter.get(TestStatus.WARNING, 0)
+        error = status_counter.get(TestStatus.ERROR, 0)
+        skipped = status_counter.get(TestStatus.SKIPPED, 0)
+
+        failed_tests = [tr for tr in tests if tr.status == TestStatus.FAIL]
+        warning_tests = [tr for tr in tests if tr.status == TestStatus.WARNING]
+        error_tests = [tr for tr in tests if tr.status == TestStatus.ERROR]
+
+        all_passed = failed == 0 and error == 0
+
+        return {
+            "total": total,
+            "passed": passed,
+            "failed": failed,
+            "warning": warning,
+            "error": error,
+            "skipped": skipped,
+            "by_status": {
+                TestStatus.SUCCESS: passed,
+                TestStatus.FAIL: failed,
+                TestStatus.WARNING: warning,
+                TestStatus.ERROR: error,
+                TestStatus.SKIPPED: skipped,
+            },
+            "failed_tests": [
+                {
+                    "name": tr.name,
+                    "description": tr.description,
+                    "metric_id": tr.metric_config.metric_id,
+                    "metric_params": tr.metric_config.params,
+                    "test_config": tr.test_config,
+                }
+                for tr in failed_tests
+            ],
+            "warning_tests": [
+                {
+                    "name": tr.name,
+                    "description": tr.description,
+                    "metric_id": tr.metric_config.metric_id,
+                    "metric_params": tr.metric_config.params,
+                    "test_config": tr.test_config,
+                }
+                for tr in warning_tests
+            ],
+            "error_tests": [
+                {
+                    "name": tr.name,
+                    "description": tr.description,
+                    "metric_id": tr.metric_config.metric_id,
+                    "metric_params": tr.metric_config.params,
+                    "test_config": tr.test_config,
+                }
+                for tr in error_tests
+            ],
+            "all_passed": all_passed,
+        }
+
+    def get_passed_tests(self) -> List[MetricTestResult]:
+        """Get all tests with SUCCESS status.
+
+        Returns:
+        * List of MetricTestResult objects for passed tests
+        """
+        return [tr for tr in self.tests_results if tr.status == TestStatus.SUCCESS]
+
+    def get_failed_tests(self) -> List[MetricTestResult]:
+        """Get all tests with FAIL status.
+
+        Returns:
+        * List of MetricTestResult objects for failed tests
+        """
+        return [tr for tr in self.tests_results if tr.status == TestStatus.FAIL]
+
+    def get_warning_tests(self) -> List[MetricTestResult]:
+        """Get all tests with WARNING status.
+
+        Returns:
+        * List of MetricTestResult objects for warning tests
+        """
+        return [tr for tr in self.tests_results if tr.status == TestStatus.WARNING]
+
+    def get_error_tests(self) -> List[MetricTestResult]:
+        """Get all tests with ERROR status.
+
+        Returns:
+        * List of MetricTestResult objects for error tests
+        """
+        return [tr for tr in self.tests_results if tr.status == TestStatus.ERROR]
+
+    def print_test_summary(self, verbose: bool = True) -> bool:
+        """Print a human-readable test summary to the console.
+
+        Args:
+        * `verbose`: If True, show detailed information for failed/warning/error tests
+
+        Returns:
+        * True if all tests passed (no FAIL or ERROR), False otherwise
+        """
+        summary = self.test_summary()
+
+        print("=" * 60)
+        print("TEST SUMMARY")
+        print("=" * 60)
+        print(f"Total tests: {summary['total']}")
+        print(f"  ✓ Passed:  {summary['passed']}")
+        print(f"  ⚠ Warning: {summary['warning']}")
+        print(f"  ✗ Failed:  {summary['failed']}")
+        print(f"  ✗ Error:   {summary['error']}")
+        print(f"  - Skipped: {summary['skipped']}")
+        print("-" * 60)
+
+        if summary["all_passed"]:
+            if summary["warning"] > 0:
+                print("✓ All tests PASSED (with warnings)")
+            else:
+                print("✓ All tests PASSED")
+        else:
+            print("✗ Some tests FAILED or had ERRORS")
+
+            if verbose:
+                if summary["failed_tests"]:
+                    print("\n" + "-" * 60)
+                    print("FAILED TESTS:")
+                    print("-" * 60)
+                    for i, test in enumerate(summary["failed_tests"], 1):
+                        print(f"\n{i}. {test['name']}")
+                        print(f"   Description: {test['description']}")
+                        print(f"   Metric: {test['metric_id']}")
+                        if test["metric_params"]:
+                            params = ", ".join(f"{k}={v}" for k, v in test["metric_params"].items() if k != "type")
+                            if params:
+                                print(f"   Params: {params}")
+
+                if summary["error_tests"]:
+                    print("\n" + "-" * 60)
+                    print("ERROR TESTS:")
+                    print("-" * 60)
+                    for i, test in enumerate(summary["error_tests"], 1):
+                        print(f"\n{i}. {test['name']}")
+                        print(f"   Description: {test['description']}")
+                        print(f"   Metric: {test['metric_id']}")
+
+                if summary["warning_tests"]:
+                    print("\n" + "-" * 60)
+                    print("WARNING TESTS:")
+                    print("-" * 60)
+                    for i, test in enumerate(summary["warning_tests"], 1):
+                        print(f"\n{i}. {test['name']}")
+                        print(f"   Description: {test['description']}")
+
+        print("=" * 60)
+        return summary["all_passed"]
 
 
 Run: TypeAlias = Snapshot
