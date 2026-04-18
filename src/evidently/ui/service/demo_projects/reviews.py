@@ -31,12 +31,43 @@ from evidently.ui.service.demo_projects import DemoProject
 from evidently.ui.workspace import WorkspaceBase
 
 
+def _get_test_data_path() -> pathlib.Path:
+    current_file = pathlib.Path(__file__).resolve()
+    test_data_dir = current_file.parent.parent.parent.parent.parent.parent / "test_data"
+    return test_data_dir
+
+
 def create_data():
-    if os.environ.get("EVIDENTLY_TEST_ENVIRONMENT", "0") != "1":
-        reviews_data = datasets.fetch_openml(name="Womens-E-Commerce-Clothing-Reviews", version=2, as_frame="auto")
-        reviews = reviews_data.frame
-    else:
-        reviews = pd.read_parquet(pathlib.Path(__file__).parent.joinpath("../../../../../test_data/reviews.parquet"))
+    test_data_path = _get_test_data_path()
+    local_parquet_paths = [
+        pathlib.Path("reviews.parquet"),
+        test_data_path / "reviews.parquet",
+    ]
+
+    reviews = None
+    for parquet_path in local_parquet_paths:
+        if parquet_path.exists():
+            try:
+                reviews = pd.read_parquet(parquet_path)
+                break
+            except Exception:
+                continue
+
+    if reviews is None:
+        try:
+            reviews_data = datasets.fetch_openml(
+                name="Womens-E-Commerce-Clothing-Reviews",
+                version=2,
+                as_frame="auto",
+                parser="auto",
+            )
+            reviews = reviews_data.frame
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to load reviews dataset. "
+                f"Please ensure you have internet access or place the dataset file in one of these locations: "
+                f"{[str(p) for p in local_parquet_paths]}. Error: {e}"
+            ) from e
 
     for name, rs in (
         ("TheOtherStore", 0),
