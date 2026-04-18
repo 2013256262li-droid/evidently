@@ -1,5 +1,7 @@
 import io
 import os
+import pathlib
+import warnings
 import zipfile
 from datetime import datetime
 from datetime import time
@@ -28,15 +30,41 @@ from evidently.ui.service.demo_projects import DemoProject
 from evidently.ui.workspace import WorkspaceBase
 
 
+def _get_test_data_path() -> pathlib.Path:
+    current_file = pathlib.Path(__file__).resolve()
+    test_data_dir = current_file.parent.parent.parent.parent.parent.parent / "test_data"
+    return test_data_dir
+
+
 def create_data():
-    if os.path.exists("Bike-Sharing-Dataset.zip"):
-        with open("Bike-Sharing-Dataset.zip", "rb") as f:
-            content = f.read()
-    else:
-        content = requests.get(
-            "https://archive.ics.uci.edu/static/public/275/bike+sharing+dataset.zip",
-            verify=False,
-        ).content
+    test_data_path = _get_test_data_path()
+    local_zip_paths = [
+        pathlib.Path("Bike-Sharing-Dataset.zip"),
+        pathlib.Path("bike_sharing_dataset.zip"),
+        test_data_path / "bike_sharing_dataset.zip",
+    ]
+
+    content = None
+    for zip_path in local_zip_paths:
+        if zip_path.exists():
+            with open(zip_path, "rb") as f:
+                content = f.read()
+            break
+
+    if content is None:
+        url = "https://archive.ics.uci.edu/static/public/275/bike+sharing+dataset.zip"
+        try:
+            response = requests.get(url, timeout=30)
+            response.raise_for_status()
+            if response.headers.get("content-type") != "application/zip":
+                raise ValueError(f"Invalid content type: {response.headers.get('content-type')}")
+            content = response.content
+        except Exception as e:
+            raise RuntimeError(
+                f"Failed to download bike sharing dataset from {url}. "
+                f"Please ensure you have internet access or place the dataset file in one of these locations: "
+                f"{[str(p) for p in local_zip_paths]}. Error: {e}"
+            ) from e
     with zipfile.ZipFile(io.BytesIO(content)) as arc:
         raw_data = pd.read_csv(
             arc.open("hour.csv"),
