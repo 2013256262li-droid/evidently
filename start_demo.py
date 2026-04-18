@@ -2,8 +2,8 @@
 Evidently 演示项目一键启动脚本
 
 这个脚本会：
-1. 启动 Evidently UI 服务
-2. 自动创建演示项目 (Bikes 和 Reviews)
+1. 使用本地 Workspace 创建演示项目 (Bikes 和 Reviews)
+2. 启动 Evidently UI 服务
 3. 打开浏览器显示效果
 
 使用方法：
@@ -15,9 +15,13 @@ import sys
 import time
 import threading
 import webbrowser
+import warnings
 from typing import Optional
 
 import requests
+
+
+warnings.filterwarnings("ignore")
 
 
 def check_evidently_installed():
@@ -51,18 +55,17 @@ def wait_for_server(
 
 
 def create_demo_projects(
-    host: str = "127.0.0.1",
-    port: int = 8000,
+    workspace_path: str = "workspace",
     projects: Optional[list] = None,
 ):
-    from evidently.ui.workspace import RemoteWorkspace
+    from evidently.ui.workspace import Workspace
     from evidently.ui.service.demo_projects import DEMO_PROJECTS
 
     if projects is None:
         projects = list(DEMO_PROJECTS.keys())
 
-    workspace_url = f"http://{host}:{port}"
-    ws = RemoteWorkspace(workspace_url)
+    print(f"  使用工作区: {workspace_path}")
+    ws = Workspace.create(workspace_path)
 
     existing_projects = {p.name for p in ws.list_projects()}
 
@@ -78,18 +81,20 @@ def create_demo_projects(
             continue
 
         print(f"  [创建] 正在生成演示项目: {demo_project.name}...")
+        print(f"  将创建 {demo_project.count} 个 snapshots，这可能需要几分钟...")
         try:
-            demo_project.create(ws)
+            demo_project.create(workspace_path)
             print(f"  [完成] 项目 '{demo_project.name}' 创建成功")
         except Exception as e:
             print(f"  [错误] 创建项目 '{demo_project.name}' 失败: {e}")
+            import traceback
+            traceback.print_exc()
 
 
 def start_ui_server(
     host: str = "127.0.0.1",
     port: int = 8000,
     workspace: str = "workspace",
-    demo_projects: Optional[str] = None,
 ):
     from evidently.ui.service.app import run_local
 
@@ -123,7 +128,21 @@ def main():
     print("  [完成] Evidently 已安装")
     print()
 
-    print("[步骤 2] 检查服务是否已运行...")
+    print("[步骤 2] 创建演示项目...")
+    print("  这可能需要一些时间，首次运行需要处理数据...")
+    print()
+    try:
+        create_demo_projects(workspace_path=workspace)
+    except Exception as e:
+        print(f"  [错误] 创建演示项目失败: {e}")
+        import traceback
+        traceback.print_exc()
+        print()
+        print("  您可以稍后手动运行:")
+        print(f"    python -c \"from evidently.ui.service.demo_projects import DEMO_PROJECTS; DEMO_PROJECTS['bikes'].create('{workspace}')\"")
+    print()
+
+    print("[步骤 3] 检查服务是否已运行...")
     if is_server_running(host, port):
         print(f"  [信息] 服务已在 http://{host}:{port} 运行")
         server_thread = None
@@ -136,16 +155,6 @@ def main():
             print("  [错误] 服务启动超时")
             sys.exit(1)
         print("  [完成] 服务已启动")
-    print()
-
-    print("[步骤 3] 创建演示项目...")
-    print("  这可能需要一些时间，首次运行需要下载或处理数据...")
-    print()
-    try:
-        create_demo_projects(host=host, port=port)
-    except Exception as e:
-        print(f"  [错误] 创建演示项目失败: {e}")
-        print("  您可以稍后手动运行: python -c \"from evidently.ui.service.demo_projects import DEMO_PROJECTS; DEMO_PROJECTS['bikes'].create('workspace')\"")
     print()
 
     print("[步骤 4] 打开浏览器...")
