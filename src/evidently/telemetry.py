@@ -27,10 +27,13 @@ def find_or_create_user_id():
     IDs are generated randomly with UUID4.
     """
     config_file = Path(user_config_dir(os.path.join("evidentlyai", "telemetry"), False))
-    config_file.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
     lockfile = str(config_file.with_suffix(".lock"))
+    user_id = None
 
     try:
+        config_file.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+        Path(lockfile).parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+
         with FileLock(lockfile, timeout=5):  # pylint: disable=abstract-class-instantiated
             user_id = _read_user_id(config_file)
 
@@ -40,7 +43,9 @@ def find_or_create_user_id():
                 json.dump({"user_id": user_id}, fobj)
     except Timeout:
         logger.debug("Failed to acquire %s", lockfile)
-    return user_id if user_id.lower() != DO_NOT_TRACK_VALUE.lower() else None
+    except Exception:
+        logger.debug("Failed to access telemetry config", exc_info=True)
+    return user_id if user_id and user_id.lower() != DO_NOT_TRACK_VALUE.lower() else None
 
 
 iterative_telemetry.find_or_create_user_id = find_or_create_user_id
