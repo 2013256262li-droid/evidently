@@ -68,7 +68,10 @@ class LocalStateComponent(FactoryComponent[LocalState]):
     path: str
 
     def dependency_factory(self) -> Callable[..., LocalState]:
-        return lambda: LocalState(path=self.path, project_manager=None)
+        def local_state_factory():
+            return LocalState.load(self.path, None)
+
+        return local_state_factory
 
 
 class JsonDatasetMetadataComponent(DatasetMetadataComponent):
